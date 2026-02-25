@@ -30,7 +30,7 @@ export function useCesium() {
   }
 
   const initViewer = (containerId) => {
-    viewer = new Cesium.Viewer(containerId, {
+    viewer.value = new Cesium.Viewer(containerId, {
       terrainProvider: createTerrainProvider(),
       baseLayerPicker: true,
       timeline: false,
@@ -50,7 +50,7 @@ export function useCesium() {
   }
 
   const flyToRegion = (bounds) => {
-    if (!viewer) return
+    if (!viewer.value) return
 
     viewer.value.camera.flyTo({
       destination: Cesium.Rectangle.fromDegrees(
@@ -64,7 +64,7 @@ export function useCesium() {
   }
 
   const addFloodPolygon = (geojson, waterLevel, depthData = null, options = {}) => {
-    if (!viewer) return null
+    if (!viewer.value) return null
 
     const { color = Cesium.Color.BLUE.withAlpha(0.4), height = waterLevel } = options
 
@@ -104,7 +104,7 @@ export function useCesium() {
   }
 
   const clearFloodData = () => {
-    if (!viewer) return
+    if (!viewer.value) return
 
     // 保留第一个dataSource（基础底图），删除其他
     for (let i = viewer.value.dataSources.length - 1; i >= 0; i--) {
@@ -113,7 +113,7 @@ export function useCesium() {
   }
 
   const setBaseLayer = (layerType) => {
-    if (!viewer) return
+    if (!viewer.value) return
 
     // 切换底图
     const imageryLayers = viewer.value.imageryLayers
@@ -152,7 +152,13 @@ export function useCesium() {
     clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
 
     clickHandler.setInputAction(function(click) {
-      const cartesian = viewer.value.camera.pickEllipsoid(click.position)
+      // 尝试使用pickPosition获取地面位置
+      let cartesian = viewer.value.scene.pickPosition(click.position)
+
+      // 如果没有击中地面，尝试pickEllipsoid
+      if (!cartesian) {
+        cartesian = viewer.value.camera.pickEllipsoid(click.position)
+      }
 
       if (cartesian) {
         const cartographic = Cesium.Cartographic.fromCartesian(cartesian)

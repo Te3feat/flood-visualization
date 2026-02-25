@@ -21,7 +21,14 @@ export function useMeasure(viewer) {
     measureHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
 
     measureHandler.setInputAction((click) => {
-      const cartesian = viewer.camera.pickEllipsoid(click.position)
+      // 尝试使用pickPosition获取地面位置
+      let cartesian = viewer.scene.pickPosition(click.position)
+
+      // 如果没有击中地面，尝试pickEllipsoid
+      if (!cartesian) {
+        cartesian = viewer.camera.pickEllipsoid(click.position)
+      }
+
       if (cartesian) {
         measurePoints.push(cartesian)
 
@@ -40,10 +47,12 @@ export function useMeasure(viewer) {
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
 
-    // 右键结束测量
-    measureHandler.setInputAction(() => {
-      // 测量完成
-    }, Cesium.ScreenSpaceEventType.RIGHT_CLICK)
+    // 双击结束面积测量
+    measureHandler.setInputAction((click) => {
+      if (activeMeasure === 'area' && measurePoints.length >= 3) {
+        finishAreaMeasure()
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_DOUBLE_CLICK)
 
     return measureHandler
   }
@@ -86,6 +95,33 @@ export function useMeasure(viewer) {
         }
       })
       measurePointEntities.push(distanceLabel)
+    } else if (activeMeasure === 'area') {
+      // 面积测量时显示多边形边框
+      if (measurePoints.length >= 3) {
+        if (measureEntity) {
+          viewer.entities.remove(measureEntity)
+        }
+        measureEntity = viewer.entities.add({
+          polygon: {
+            hierarchy: measurePoints,
+            material: Cesium.Color.YELLOW.withAlpha(0.2),
+            outline: true,
+            outlineColor: Cesium.Color.YELLOW
+          }
+        })
+      } else {
+        // 点数不足3个时显示折线
+        if (measureEntity) {
+          viewer.entities.remove(measureEntity)
+        }
+        measureEntity = viewer.entities.add({
+          polyline: {
+            positions: measurePoints,
+            width: 2,
+            material: Cesium.Color.YELLOW.withAlpha(0.5)
+          }
+        })
+      }
     }
   }
 
