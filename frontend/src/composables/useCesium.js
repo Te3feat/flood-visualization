@@ -1,4 +1,5 @@
 import * as Cesium from 'cesium'
+import { ref } from 'vue'
 
 // 水深分级颜色配置
 const DEPTH_LEVELS = [
@@ -19,7 +20,7 @@ const getDepthColor = (depth) => {
 }
 
 export function useCesium() {
-  let viewer = null
+  const viewer = ref(null)
 
   // 临时禁用自定义地形，使用默认 ellipsoid
   const createTerrainProvider = () => {
@@ -43,7 +44,7 @@ export function useCesium() {
     })
 
     // 隐藏默认版权信息
-    viewer.cesiumWidget.creditContainer.style.display = 'none'
+    viewer.value.cesiumWidget.creditContainer.style.display = 'none'
 
     return viewer
   }
@@ -51,7 +52,7 @@ export function useCesium() {
   const flyToRegion = (bounds) => {
     if (!viewer) return
 
-    viewer.camera.flyTo({
+    viewer.value.camera.flyTo({
       destination: Cesium.Rectangle.fromDegrees(
         bounds.west,
         bounds.south,
@@ -77,7 +78,7 @@ export function useCesium() {
       markerSize: 0
     })
 
-    viewer.dataSources.add(dataSource).then(ds => {
+    viewer.value.dataSources.add(dataSource).then(ds => {
       ds.entities.values.forEach((entity, index) => {
         if (entity.polygon) {
           // 如果有水深数据，根据深度设置颜色
@@ -106,8 +107,8 @@ export function useCesium() {
     if (!viewer) return
 
     // 保留第一个dataSource（基础底图），删除其他
-    for (let i = viewer.dataSources.length - 1; i >= 0; i--) {
-      viewer.dataSources.remove(viewer.dataSources.get(i))
+    for (let i = viewer.value.dataSources.length - 1; i >= 0; i--) {
+      viewer.value.dataSources.remove(viewer.value.dataSources.get(i))
     }
   }
 
@@ -115,7 +116,7 @@ export function useCesium() {
     if (!viewer) return
 
     // 切换底图
-    const imageryLayers = viewer.imageryLayers
+    const imageryLayers = viewer.value.imageryLayers
 
     switch (layerType) {
       case 'satellite':
@@ -146,12 +147,12 @@ export function useCesium() {
   let clickHandler = null
 
   const enableClickToAddEntryPoint = (callback) => {
-    if (!viewer) return null
+    if (!viewer.value) return null
 
-    clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+    clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
 
     clickHandler.setInputAction(function(click) {
-      const cartesian = viewer.camera.pickEllipsoid(click.position)
+      const cartesian = viewer.value.camera.pickEllipsoid(click.position)
 
       if (cartesian) {
         const cartographic = Cesium.Cartographic.fromCartesian(cartesian)
@@ -159,7 +160,7 @@ export function useCesium() {
         const lat = Cesium.Math.toDegrees(cartographic.latitude)
 
         // 添加标记点
-        const entity = viewer.entities.add({
+        const entity = viewer.value.entities.add({
           position: cartesian,
           point: {
             pixelSize: 10,
