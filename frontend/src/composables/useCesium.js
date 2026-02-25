@@ -152,13 +152,8 @@ export function useCesium() {
     clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
 
     clickHandler.setInputAction(function(click) {
-      // 尝试使用pickPosition获取地面位置
-      let cartesian = viewer.value.scene.pickPosition(click.position)
-
-      // 如果没有击中地面，尝试pickEllipsoid
-      if (!cartesian) {
-        cartesian = viewer.value.camera.pickEllipsoid(click.position)
-      }
+      // 使用pickEllipsoid获取球面位置
+      const cartesian = viewer.value.camera.pickEllipsoid(click.position)
 
       if (cartesian) {
         const cartographic = Cesium.Cartographic.fromCartesian(cartesian)

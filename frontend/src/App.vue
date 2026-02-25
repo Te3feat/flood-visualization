@@ -34,7 +34,7 @@ import Legend from './components/Legend.vue'
 import { useCesium } from './composables/useCesium'
 import StorageService from './services/storageService'
 
-const { viewer, initViewer, addFloodPolygon, clearFloodData, flyToRegion, setBaseLayer } = useCesium()
+const { viewer, initViewer, addFloodPolygon, clearFloodData, flyToRegion, setBaseLayer, enableClickToAddEntryPoint, disableClickToAddEntryPoint } = useCesium()
 
 // 数据
 const minElevation = ref(0)
