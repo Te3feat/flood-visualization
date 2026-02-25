@@ -12,6 +12,10 @@
           @animate="handleAnimate"
           @upload-dem="handleUploadDEM"
           @base-layer-change="handleBaseLayerChange"
+          @start-click-entry="handleStartClickEntry"
+          @stop-click-entry="handleStopClickEntry"
+          @start-measure="handleStartMeasure"
+          @stop-measure="handleStopMeasure"
         />
       </aside>
       <main class="content">
@@ -240,6 +244,39 @@ const handleUploadDEM = async () => {
 // 底图切换
 const handleBaseLayerChange = (layerType) => {
   setBaseLayer(layerType)
+}
+
+// 点击标注入口点
+let clickEntryHandler = null
+const handleStartClickEntry = (callback) => {
+  if (viewer.value) {
+    clickEntryHandler = enableClickToAddEntryPoint(callback)
+  }
+}
+
+const handleStopClickEntry = () => {
+  if (clickEntryHandler) {
+    disableClickToAddEntryPoint(clickEntryHandler)
+    clickEntryHandler = null
+  }
+}
+
+// 测量工具
+import { useMeasure } from './composables/useMeasure'
+let measureInstance = null
+
+const handleStartMeasure = (type) => {
+  if (viewer.value) {
+    measureInstance = useMeasure(viewer.value)
+    measureInstance.startMeasure(type)
+  }
+}
+
+const handleStopMeasure = () => {
+  if (measureInstance) {
+    measureInstance.clearMeasure()
+    measureInstance = null
+  }
 }
 </script>
 

@@ -87,12 +87,41 @@
         <el-radio value="street">街道图</el-radio>
       </el-radio-group>
     </div>
+
+    <!-- 工具 -->
+    <div class="section">
+      <h3>工具</h3>
+      <el-button @click="handleStartClickEntry" :type="clickEntryActive ? 'success' : 'default'">
+        {{ clickEntryActive ? '取消标注' : '点击标注入口点' }}
+      </el-button>
+      <el-button @click="handleStartDistanceMeasure" :type="distanceMeasureActive ? 'success' : 'default'">
+        {{ distanceMeasureActive ? '取消测量' : '距离测量' }}
+      </el-button>
+      <el-button @click="handleStartAreaMeasure" :type="areaMeasureActive ? 'success' : 'default'">
+        {{ areaMeasureActive ? '取消测量' : '面积测量' }}
+      </el-button>
+    </div>
+
+    <!-- 历史记录 -->
+    <div class="section" v-if="floodHistory.length > 0">
+      <h3>历史记录</h3>
+      <el-table :data="floodHistory" size="small" max-height="200">
+        <el-table-column prop="method" label="算法" width="60">
+          <template #default="{ row }">
+            {{ row.method === 'unconfined' ? '无源' : row.method === 'confined' ? '有源' : '改进' }}
+          </template>
+        </el-table-column>
+        <el-table-column prop="water_level" label="水位(m)" width="70" />
+        <el-table-column prop="flooded_area" label="面积(km²)" width="80" />
+      </el-table>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import axios from 'axios'
+import StorageService from '../services/storageService'
 
 const props = defineProps({
   minElevation: { type: Number, default: 0 },
@@ -101,7 +130,7 @@ const props = defineProps({
   demLoaded: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['calculate', 'animate', 'upload-dem', 'base-layer-change'])
+const emit = defineEmits(['calculate', 'animate', 'upload-dem', 'base-layer-change', 'start-click-entry', 'stop-click-entry', 'start-measure', 'stop-measure'])
 
 // 洪水位
 const waterLevel = ref(500)
@@ -123,6 +152,19 @@ const baseLayer = ref('satellite')
 // 加载状态
 const calculating = ref(false)
 const hasResults = computed(() => props.results.length > 0)
+
+// 工具状态
+const clickEntryActive = ref(false)
+const distanceMeasureActive = ref(false)
+const areaMeasureActive = ref(false)
+
+// 历史记录
+const floodHistory = ref([])
+
+// 加载历史记录
+onMounted(() => {
+  floodHistory.value = StorageService.getFloodHistory(10)
+})
 
 // 显示入口点设置
 const showEntryPoints = computed(() => {
@@ -198,6 +240,55 @@ const handleUploadDEM = () => {
 // 底图切换
 const handleBaseLayerChange = (value) => {
   emit('base-layer-change', value)
+}
+
+// 点击标注入口点
+const handleStartClickEntry = () => {
+  if (clickEntryActive.value) {
+    clickEntryActive.value = false
+    emit('stop-click-entry')
+  } else {
+    // 关闭其他工具
+    distanceMeasureActive.value = false
+    areaMeasureActive.value = false
+    emit('stop-measure')
+    clickEntryActive.value = true
+    emit('start-click-entry', (point) => {
+      entryPoints.value.push({ x: point.lon, y: point.lat })
+      clickEntryActive.value = false
+      emit('stop-click-entry')
+    })
+  }
+}
+
+// 距离测量
+const handleStartDistanceMeasure = () => {
+  if (distanceMeasureActive.value) {
+    distanceMeasureActive.value = false
+    emit('stop-measure')
+  } else {
+    // 关闭其他工具
+    clickEntryActive.value = false
+    areaMeasureActive.value = false
+    emit('stop-click-entry')
+    distanceMeasureActive.value = true
+    emit('start-measure', 'distance')
+  }
+}
+
+// 面积测量
+const handleStartAreaMeasure = () => {
+  if (areaMeasureActive.value) {
+    areaMeasureActive.value = false
+    emit('stop-measure')
+  } else {
+    // 关闭其他工具
+    clickEntryActive.value = false
+    distanceMeasureActive.value = false
+    emit('stop-click-entry')
+    areaMeasureActive.value = true
+    emit('start-measure', 'area')
+  }
 }
 
 // 暴露方法给父组件
