@@ -1,5 +1,6 @@
 import * as Cesium from 'cesium'
 import { ref } from 'vue'
+import axios from 'axios'
 
 // 水深分级颜色配置
 const DEPTH_LEVELS = [
@@ -145,42 +146,111 @@ export function useCesium() {
 
   // 点击添加入口点功能
   let clickHandler = null
+  let currentEntryPointEntity = null
+  let currentLabelEntity = null
 
   const enableClickToAddEntryPoint = (callback) => {
-    if (!viewer.value) return null
+    if (!viewer.value) {
+      console.warn('Viewer not initialized')
+      return null
+    }
 
+    console.log('Enabling click to add entry point')
     clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.value.scene.canvas)
 
-    clickHandler.setInputAction(function(click) {
+    clickHandler.setInputAction(async function(click) {
+      console.log('Click detected at:', click.position)
       // 使用pickEllipsoid获取球面位置
       const cartesian = viewer.value.camera.pickEllipsoid(click.position)
+      console.log('Cartesian:', cartesian)
 
       if (cartesian) {
         const cartographic = Cesium.Cartographic.fromCartesian(cartesian)
         const lon = Cesium.Math.toDegrees(cartographic.longitude)
         const lat = Cesium.Math.toDegrees(cartographic.latitude)
 
-        // 添加标记点
+        // 先清除之前的入口点标记
+        if (currentEntryPointEntity) {
+          viewer.value.entities.remove(currentEntryPointEntity)
+          currentEntryPointEntity = null
+        }
+        if (currentLabelEntity) {
+          viewer.value.entities.remove(currentLabelEntity)
+          currentLabelEntity = null
+        }
+
+        // 获取该点的高程
+        let elevation = null
+        try {
+          const response = await axios.get('/api/terrain/point', {
+            params: { lon, lat }
+          })
+          elevation = response.data.elevation
+        } catch (error) {
+          console.warn('获取高程失败:', error.message)
+        }
+
+        // 添加标记点，显示坐标和高程
+        console.log('Adding entity, elevation:', elevation)
+        const labelText = elevation !== null
+          ? `高程: ${elevation.toFixed(1)}m`
+          : `(${lon.toFixed(4)}, ${lat.toFixed(4)})`
+
+        // 使用简单的圆形billboard
+        const canvas = document.createElement('canvas')
+        canvas.width = 32
+        canvas.height = 32
+        const ctx = canvas.getContext('2d')
+        ctx.beginPath()
+        ctx.arc(16, 16, 14, 0, 2 * Math.PI)
+        ctx.fillStyle = 'red'
+        ctx.fill()
+        ctx.strokeStyle = 'white'
+        ctx.lineWidth = 2
+        ctx.stroke()
+        const imageUrl = canvas.toDataURL()
+
         const entity = viewer.value.entities.add({
           position: cartesian,
-          point: {
-            pixelSize: 10,
-            color: Cesium.Color.RED,
-            outlineColor: Cesium.Color.WHITE,
-            outlineWidth: 2
-          },
-          label: {
-            text: `(${lon.toFixed(4)}, ${lat.toFixed(4)})`,
-            font: '12px sans-serif',
-            fillColor: Cesium.Color.BLACK,
-            showBackground: true,
-            backgroundColor: new Cesium.Color(1, 1, 1, 0.7)
+          billboard: {
+            image: imageUrl,
+            width: 32,
+            height: 32,
+            verticalOrigin: Cesium.VerticalOrigin.CENTER,
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
           }
         })
+        console.log('Entity added:', entity)
+
+        // 添加label（禁用深度测试，确保始终显示在最前面）
+        const labelEntity = viewer.value.entities.add({
+          position: cartesian,
+          label: {
+            text: labelText,
+            font: '14px sans-serif',
+            fillColor: Cesium.Color.BLACK,
+            showBackground: true,
+            backgroundColor: new Cesium.Color(1, 1, 1, 0.8),
+            verticalOrigin: Cesium.VerticalOrigin.BOTTOM,
+            pixelOffset: new Cesium.Cartesian2(0, -20),
+            disableDepthTestDistance: Number.POSITIVE_INFINITY
+          }
+        })
+        console.log('Label entity added:', labelEntity)
+
+        // 保存当前entity引用
+        currentEntryPointEntity = entity
+        currentLabelEntity = labelEntity
+
+        // 确保实体可见
+        entity.show = true
+        labelEntity.show = true
+
+        console.log('All entities added and should be visible')
 
         // 回调
         if (callback) {
-          callback({ lon, lat, entity })
+          callback({ lon, lat, elevation, entity })
         }
       }
     }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
@@ -192,6 +262,15 @@ export function useCesium() {
     if (handler) {
       handler.destroy()
       handler = null
+    }
+    // 清除入口点标记
+    if (currentEntryPointEntity && viewer.value) {
+      viewer.value.entities.remove(currentEntryPointEntity)
+      currentEntryPointEntity = null
+    }
+    if (currentLabelEntity && viewer.value) {
+      viewer.value.entities.remove(currentLabelEntity)
+      currentLabelEntity = null
     }
   }
 

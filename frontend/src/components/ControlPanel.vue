@@ -52,7 +52,12 @@
       </div>
       <ul class="entry-points-list" v-if="entryPoints.length > 0">
         <li v-for="(point, index) in entryPoints" :key="index">
-          ({{ point.x.toFixed(4) }}, {{ point.y.toFixed(4) }})
+          <span v-if="point.elevation !== undefined">
+            ({{ point.x.toFixed(4) }}, {{ point.y.toFixed(4) }}) 高程: {{ point.elevation.toFixed(1) }}m
+          </span>
+          <span v-else>
+            ({{ point.x.toFixed(4) }}, {{ point.y.toFixed(4) }})
+          </span>
           <el-button size="small" type="danger" @click="removeEntryPoint(index)">删除</el-button>
         </li>
       </ul>
@@ -254,7 +259,12 @@ const handleStartClickEntry = () => {
     emit('stop-measure')
     clickEntryActive.value = true
     emit('start-click-entry', (point) => {
-      entryPoints.value.push({ x: point.lon, y: point.lat })
+      // 添加入口点，包含高程信息
+      const entryPoint = { x: point.lon, y: point.lat }
+      if (point.elevation !== null && point.elevation !== undefined) {
+        entryPoint.elevation = point.elevation
+      }
+      entryPoints.value.push(entryPoint)
       clickEntryActive.value = false
       emit('stop-click-entry')
     })
