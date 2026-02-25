@@ -16,6 +16,7 @@
       </aside>
       <main class="content">
         <div id="cesiumContainer"></div>
+        <Legend ref="legendRef" />
       </main>
     </div>
   </div>
@@ -25,6 +26,7 @@
 import { ref, onMounted } from 'vue'
 import axios from 'axios'
 import ControlPanel from './components/ControlPanel.vue'
+import Legend from './components/Legend.vue'
 import { useCesium } from './composables/useCesium'
 import StorageService from './services/storageService'
 
@@ -36,6 +38,7 @@ const maxElevation = ref(1000)
 const results = ref([])
 const demLoaded = ref(false)
 const controlPanelRef = ref(null)
+const legendRef = ref(null)
 const entryPoints = ref([])
 
 // 加载入口点列表

@@ -1,5 +1,23 @@
 import * as Cesium from 'cesium'
 
+// 水深分级颜色配置
+const DEPTH_LEVELS = [
+  { min: 0, max: 1, color: Cesium.Color.fromCssColorString('#87CEEB'), label: '0-1m' },
+  { min: 1, max: 3, color: Cesium.Color.fromCssColorString('#00BFFF'), label: '1-3m' },
+  { min: 3, max: 5, color: Cesium.Color.fromCssColorString('#0000CD'), label: '3-5m' },
+  { min: 5, max: Infinity, color: Cesium.Color.fromCssColorString('#000080'), label: '>5m' }
+]
+
+// 根据水深获取颜色
+const getDepthColor = (depth) => {
+  for (const level of DEPTH_LEVELS) {
+    if (depth >= level.min && depth < level.max) {
+      return level.color.withAlpha(0.5)
+    }
+  }
+  return Cesium.Color.BLUE.withAlpha(0.4)
+}
+
 export function useCesium() {
   let viewer = null
 
@@ -44,10 +62,13 @@ export function useCesium() {
     })
   }
 
-  const addFloodPolygon = (geojson, waterLevel, options = {}) => {
+  const addFloodPolygon = (geojson, waterLevel, depthData = null, options = {}) => {
     if (!viewer) return null
 
     const { color = Cesium.Color.BLUE.withAlpha(0.4), height = waterLevel } = options
+
+    // 如果有水深数据，使用分级颜色
+    const useDepthColoring = depthData !== null
 
     const dataSource = Cesium.GeoJsonDataSource.load(geojson, {
       stroke: Cesium.Color.BLUE,
@@ -57,9 +78,15 @@ export function useCesium() {
     })
 
     viewer.dataSources.add(dataSource).then(ds => {
-      ds.entities.values.forEach(entity => {
+      ds.entities.values.forEach((entity, index) => {
         if (entity.polygon) {
-          entity.polygon.material = color
+          // 如果有水深数据，根据深度设置颜色
+          if (useDepthColoring && depthData && depthData[index] !== undefined) {
+            const depth = waterLevel - depthData[index]
+            entity.polygon.material = getDepthColor(depth)
+          } else {
+            entity.polygon.material = color
+          }
           entity.polygon.outline = true
           entity.polygon.outlineColor = Cesium.Color.BLUE
           entity.polygon.height = height
@@ -115,12 +142,65 @@ export function useCesium() {
     }
   }
 
+  // 点击添加入口点功能
+  let clickHandler = null
+
+  const enableClickToAddEntryPoint = (callback) => {
+    if (!viewer) return null
+
+    clickHandler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas)
+
+    clickHandler.setInputAction(function(click) {
+      const cartesian = viewer.camera.pickEllipsoid(click.position)
+
+      if (cartesian) {
+        const cartographic = Cesium.Cartographic.fromCartesian(cartesian)
+        const lon = Cesium.Math.toDegrees(cartographic.longitude)
+        const lat = Cesium.Math.toDegrees(cartographic.latitude)
+
+        // 添加标记点
+        const entity = viewer.entities.add({
+          position: cartesian,
+          point: {
+            pixelSize: 10,
+            color: Cesium.Color.RED,
+            outlineColor: Cesium.Color.WHITE,
+            outlineWidth: 2
+          },
+          label: {
+            text: `(${lon.toFixed(4)}, ${lat.toFixed(4)})`,
+            font: '12px sans-serif',
+            fillColor: Cesium.Color.BLACK,
+            showBackground: true,
+            backgroundColor: new Cesium.Color(1, 1, 1, 0.7)
+          }
+        })
+
+        // 回调
+        if (callback) {
+          callback({ lon, lat, entity })
+        }
+      }
+    }, Cesium.ScreenSpaceEventType.LEFT_CLICK)
+
+    return clickHandler
+  }
+
+  const disableClickToAddEntryPoint = (handler) => {
+    if (handler) {
+      handler.destroy()
+      handler = null
+    }
+  }
+
   return {
     viewer,
     initViewer,
     flyToRegion,
     addFloodPolygon,
     clearFloodData,
-    setBaseLayer
+    setBaseLayer,
+    enableClickToAddEntryPoint,
+    disableClickToAddEntryPoint
   }
 }
