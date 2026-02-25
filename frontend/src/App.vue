@@ -26,6 +26,7 @@ import { ref, onMounted } from 'vue'
 import axios from 'axios'
 import ControlPanel from './components/ControlPanel.vue'
 import { useCesium } from './composables/useCesium'
+import StorageService from './services/storageService'
 
 const { viewer, initViewer, addFloodPolygon, clearFloodData, flyToRegion, setBaseLayer } = useCesium()
 
@@ -35,10 +36,75 @@ const maxElevation = ref(1000)
 const results = ref([])
 const demLoaded = ref(false)
 const controlPanelRef = ref(null)
+const entryPoints = ref([])
+
+// 加载入口点列表
+const loadEntryPoints = () => {
+  const points = StorageService.getEntryPoints()
+  entryPoints.value = points.map(p => ({
+    id: p.id,
+    x: p.longitude,
+    y: p.latitude,
+    name: p.name
+  }))
+}
+
+// 保存计算结果到历史记录
+const saveToHistory = (result) => {
+  StorageService.saveFloodResult({
+    water_level: result.water_level,
+    method: result.method,
+    flooded_area: result.flooded_area,
+    flooded_cells: result.flooded_cells,
+    computation_time: result.computation_time,
+    result_geojson: result.result_geojson
+  })
+}
+
+// 保存视图状态
+const saveViewState = (name) => {
+  StorageService.saveViewState({
+    name: name,
+    camera_position: viewer.value ? JSON.stringify({
+      destination: viewer.value.camera.position,
+      heading: viewer.value.camera.heading,
+      pitch: viewer.value.camera.pitch,
+      roll: viewer.value.camera.roll
+    }) : null,
+    water_level: waterLevel,
+    method: selectedMethod,
+    entry_point_ids: entryPoints.value.map(ep => ep.id),
+    base_layer: baseLayer
+  })
+}
+
+// 加载视图状态
+const loadViewState = (name) => {
+  const state = StorageService.loadViewState(name)
+  if (state && viewer.value) {
+    const cameraPos = JSON.parse(state.camera_position)
+    viewer.value.camera.setView({
+      destination: cameraPos.destination,
+      orientation: {
+        heading: cameraPos.heading,
+        pitch: cameraPos.pitch,
+        roll: cameraPos.roll
+      }
+    })
+  }
+}
+
+// 临时变量（从controlPanel获取）
+const waterLevel = ref(0)
+const selectedMethod = ref('source')
+const baseLayer = ref('osm')
 
 // 初始化
 onMounted(() => {
   initViewer('cesiumContainer')
+
+  // 加载入口点
+  loadEntryPoints()
 
   // 设置默认视角（建始县业州镇）
   flyToRegion({
@@ -63,6 +129,16 @@ const handleCalculate = async (params) => {
     // 添加淹没多边形
     clearFloodData()
     addFloodPolygon(data.result_geojson, params.waterLevel)
+
+    // 保存到历史记录
+    saveToHistory({
+      water_level: params.waterLevel,
+      method: params.method,
+      flooded_area: data.flooded_area,
+      flooded_cells: data.flooded_cells,
+      computation_time: data.computation_time,
+      result_geojson: data.result_geojson
+    })
 
     // 保存结果
     results.value = [{
