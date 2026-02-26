@@ -5,6 +5,9 @@ const STORAGE_KEYS = {
   VIEW_STATES: 'flood_view_states'
 }
 
+// 限制历史记录最大数量，避免超出localStorage的5MB限制
+const MAX_HISTORY_COUNT = 10
+
 class StorageService {
   // 入口点管理
   static getEntryPoints() {
@@ -27,22 +30,35 @@ class StorageService {
   }
 
   // 历史记录管理
-  static getFloodHistory(limit = 100) {
+  static getFloodHistory(limit = MAX_HISTORY_COUNT) {
     const data = localStorage.getItem(STORAGE_KEYS.FLOOD_HISTORY)
     const history = data ? JSON.parse(data) : []
     return history.slice(0, limit)
   }
 
   static saveFloodResult(result) {
-    const history = this.getFloodHistory()
-    result.id = Date.now()
-    result.created_at = new Date().toISOString()
-    history.unshift(result)
-    localStorage.setItem(STORAGE_KEYS.FLOOD_HISTORY, JSON.stringify(history))
+    // 只保存元数据，不保存完整的GeoJSON（节省存储空间）
+    const summary = {
+      id: Date.now(),
+      created_at: new Date().toISOString(),
+      method: result.method,
+      water_level: result.water_level,
+      flooded_area: result.flooded_area,
+      flooded_cells: result.flooded_cells,
+      computation_time: result.computation_time,
+      // 不保存result_geojson以节省空间
+    }
+
+    const history = this.getFloodHistory(MAX_HISTORY_COUNT)
+    history.unshift(summary)
+
+    // 限制历史记录数量
+    const trimmedHistory = history.slice(0, MAX_HISTORY_COUNT)
+    localStorage.setItem(STORAGE_KEYS.FLOOD_HISTORY, JSON.stringify(trimmedHistory))
   }
 
   static deleteFloodResult(id) {
-    const history = this.getFloodHistory().filter(r => r.id !== id)
+    const history = this.getFloodHistory(MAX_HISTORY_COUNT).filter(r => r.id !== id)
     localStorage.setItem(STORAGE_KEYS.FLOOD_HISTORY, JSON.stringify(history))
   }
 
