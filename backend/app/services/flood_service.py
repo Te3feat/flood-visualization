@@ -338,17 +338,58 @@ class FloodService:
 
         return reachable
 
-    def confined_flood(self, water_level: float, entry_points: List[Dict]) -> FloodResult:
+    def _compute_flood_with_d8(self, dem: np.ndarray,
+                                entry_points: List[Tuple[int, int]],
+                                water_level: float) -> np.ndarray:
         """
-        有源淹没计算 - 顺向漫水模型
+        经典D8流向有源淹没算法
 
         原理：
-        1. 从入口点（河道）开始，洪水向外漫延
-        2. 使用BFS按高程从低到高扩散
-        3. 入口点可以向任意方向扩散，普通点只往低处流
-        4. 只淹没低于洪水位的区域
+        1. 计算D8流向矩阵
+        2. 使用逆向追踪找到所有汇流到入口点的像元（流域）
+        3. 只保留低于洪水位的区域
+        """
+        rows, cols = dem.shape
+        flooded = np.zeros((rows, cols), dtype=bool)
 
-        这种方法模拟了洪水从河道泛滥到周边地区的真实过程
+        # 计算D8流向矩阵
+        flow_dir = self._compute_d8_flow_direction(dem)
+        valid_flows = np.sum(flow_dir >= 0)
+        print(f"[D8算法] 有效流向像元: {valid_flows}/{rows*cols}")
+
+        # 验证入口点有效性
+        valid_entry_points = []
+        for ep in entry_points:
+            if 0 <= ep[0] < rows and 0 <= ep[1] < cols and not np.isnan(dem[ep[0], ep[1]]):
+                valid_entry_points.append(ep)
+
+        print(f"[D8算法] 有效入口点: {len(valid_entry_points)}")
+
+        if not valid_entry_points:
+            return flooded
+
+        # 使用逆向追踪找到所有汇流到入口点的像元
+        catchment = self._compute_catchment(dem, flow_dir, valid_entry_points)
+        catchment_cells = np.sum(catchment)
+        print(f"[D8算法] 流域像元数: {catchment_cells}")
+
+        # 只保留低于洪水位的区域
+        flooded = catchment & (dem <= water_level)
+        flooded_cells = np.sum(flooded)
+        print(f"[D8算法] 淹没像元数: {flooded_cells}")
+
+        return flooded
+
+    def confined_flood(self, water_level: float, entry_points: List[Dict]) -> FloodResult:
+        """
+        有源淹没计算 - 经典D8流向算法
+
+        原理：
+        1. 计算D8流向矩阵
+        2. 逆向追踪找到所有汇流到入口点的像元（流域）
+        3. 只淹没低于洪水位的区域
+
+        这种方法模拟了洪水只沿河道（流向）向下游泛滥的过程
         """
         start_time = time.time()
 
@@ -372,8 +413,8 @@ class FloodService:
         if not entry_coords:
             raise ValueError("No valid entry points within DEM bounds")
 
-        # 使用顺向漫水模型计算淹没区域
-        flooded_mask = self._compute_flood_spread(dem, entry_coords, water_level)
+        # 使用经典D8流向算法计算淹没区域
+        flooded_mask = self._compute_flood_with_d8(dem, entry_coords, water_level)
 
         # 统计结果
         flooded_cells = int(np.sum(flooded_mask))
@@ -532,9 +573,11 @@ class FloodService:
                         visited.add((ni, nj))
                         queue.append((ni, nj))
 
-        # 标记淹没区域（水位以下的可达点）
+        # 标记所有可达点为淹没区域
         for (i, j) in visited:
-            if dem[i, j] <= water_level:
-                reachable[i, j] = True
+            reachable[i, j] = True
+
+        flooded_cells = np.sum(reachable)
+        print(f"[改进算法] 可达像元数: {flooded_cells}")
 
         return reachable

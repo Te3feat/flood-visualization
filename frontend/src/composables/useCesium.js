@@ -2,6 +2,9 @@ import * as Cesium from 'cesium'
 import { ref } from 'vue'
 import axios from 'axios'
 
+// 设置 Cesium Ion token
+Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiI2NzA0MDYzYy01YTVmLTQ2ZjktYWFjMS02MDJjMzk5NmNiZDkiLCJpZCI6MzU0MTQ1LCJpYXQiOjE3NzExNjYyOTN9.I-0RfnfEhsbZ9Zf6zCJ8JYstNgeKx7ruqWhCXUc0oWA'
+
 // 水深分级颜色配置
 const DEPTH_LEVELS = [
   { min: 0, max: 1, color: Cesium.Color.fromCssColorString('#87CEEB'), label: '0-1m' },
