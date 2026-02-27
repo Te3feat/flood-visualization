@@ -1,10 +1,21 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from pathlib import Path
+import json
 
 # 使用共享的单例服务
 from app.services import get_terrain_service
 
 router = APIRouter()
+
+@router.get("/boundary")
+async def get_study_area_boundary():
+    """获取研究区边界"""
+    from app.config import settings
+    boundary_path = Path(settings.data_dir) / "业州镇_boundary.geojson"
+    if boundary_path.exists():
+        with open(boundary_path, 'r') as f:
+            return json.load(f)
+    return {"status": "not_found", "message": "Boundary file not found"}
 
 @router.post("/upload")
 async def upload_dem(file: UploadFile = File(...)):

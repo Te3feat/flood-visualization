@@ -64,6 +64,51 @@ export function useCesium() {
     })
   }
 
+  // 加载并显示研究区边界
+  let studyAreaDataSource = null
+
+  const loadStudyAreaBoundary = async () => {
+    if (!viewer.value) return
+
+    try {
+      const response = await axios.get('/api/terrain/boundary')
+      const geojson = response.data
+
+      if (geojson && geojson.features && geojson.features.length > 0) {
+        // 使用GeoJsonDataSource加载边界
+        studyAreaDataSource = await Cesium.GeoJsonDataSource.load(geojson, {
+          stroke: Cesium.Color.RED,
+          strokeWidth: 3,
+          fill: Cesium.Color.TRANSPARENT,
+          markerSize: 0
+        })
+
+        // 给dataSource设置名称，用于区分
+        studyAreaDataSource.name = 'studyArea'
+
+        viewer.value.dataSources.add(studyAreaDataSource)
+
+        // 设置边界样式
+        studyAreaDataSource.entities.values.forEach(entity => {
+          if (entity.polygon) {
+            entity.polygon.outline = true
+            entity.polygon.outlineColor = Cesium.Color.RED
+            entity.polygon.outlineWidth = 3
+            entity.polygon.fill = false
+          }
+          if (entity.polyline) {
+            entity.polyline.width = 3
+            entity.polyline.material = Cesium.Color.RED
+          }
+        })
+
+        console.log('研究区边界已加载')
+      }
+    } catch (error) {
+      console.warn('加载研究区边界失败:', error.message)
+    }
+  }
+
   const addFloodPolygon = (geojson, waterLevel, depthData = null, options = {}) => {
     if (!viewer.value) return null
 
@@ -91,8 +136,8 @@ export function useCesium() {
           }
           entity.polygon.outline = true
           entity.polygon.outlineColor = Cesium.Color.BLUE
-          entity.polygon.height = height
-          entity.polygon.extrudedHeight = height + 10
+          // 贴合地形，不设置固定高度
+          entity.polygon.heightReference = Cesium.HeightReference.CLAMP_TO_GROUND
         }
         if (entity.point) {
           entity.point.pixelSize = 5
@@ -107,9 +152,14 @@ export function useCesium() {
   const clearFloodData = () => {
     if (!viewer.value) return
 
-    // 保留第一个dataSource（基础底图），删除其他
+    // 删除除边界线以外的所有dataSource
     for (let i = viewer.value.dataSources.length - 1; i >= 0; i--) {
-      viewer.value.dataSources.remove(viewer.value.dataSources.get(i))
+      const ds = viewer.value.dataSources.get(i)
+      // 保留研究区边界
+      if (ds.name === 'studyArea') {
+        continue
+      }
+      viewer.value.dataSources.remove(ds)
     }
   }
 
@@ -278,6 +328,7 @@ export function useCesium() {
     viewer,
     initViewer,
     flyToRegion,
+    loadStudyAreaBoundary,
     addFloodPolygon,
     clearFloodData,
     setBaseLayer,

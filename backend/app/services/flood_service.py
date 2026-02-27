@@ -113,6 +113,8 @@ class FloodService:
           0: 西北(-1,-1)  1: 北(-1,0)  2: 东北(-1,1)
           3: 西(0,-1)              4: 东(0,1)
           5: 西南(1,-1)   6: 南(1,0)   7: 东南(1,1)
+
+        注意：这里返回的是"从该像元流出"的方向
         """
         rows, cols = dem.shape
         flow_direction = np.full((rows, cols), -1, dtype=np.int8)
@@ -147,6 +149,131 @@ class FloodService:
                 flow_direction[i, j] = min_dir
 
         return flow_direction
+
+    def _compute_flood_spread(self, dem: np.ndarray,
+                               entry_points: List[Tuple[int, int]],
+                               water_level: float) -> np.ndarray:
+        """
+        有源淹没模型 - 组合条件漫延
+
+        原理：
+        1. 入口点是水源
+        2. 邻居 < 当前点高程：可到达（水往低处流）
+        3. 邻居 < 洪水位：可到达（水位以下）
+        """
+        rows, cols = dem.shape
+        flooded = np.zeros((rows, cols), dtype=bool)
+
+        # 8个方向
+        directions = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+        # 验证入口点有效性
+        valid_entry_points = []
+        for ep in entry_points:
+            if 0 <= ep[0] < rows and 0 <= ep[1] < cols and not np.isnan(dem[ep[0], ep[1]]):
+                valid_entry_points.append(ep)
+
+        if not valid_entry_points:
+            return flooded
+
+        # 使用队列进行BFS扩散
+        from collections import deque
+        queue = deque()
+        visited = set()
+
+        # 初始化：所有入口点加入队列
+        for start_i, start_j in valid_entry_points:
+            queue.append((start_i, start_j))
+            visited.add((start_i, start_j))
+
+        # BFS扩散：按组合条件判断
+        while queue:
+            i, j = queue.popleft()
+            current_elev = dem[i, j]
+
+            # 检查8个邻居
+            for d, (di, dj) in enumerate(directions):
+                ni, nj = i + di, j + dj
+
+                if 0 <= ni < rows and 0 <= nj < cols and (ni, nj) not in visited:
+                    neighbor_elev = dem[ni, nj]
+
+                    # 条件1：邻居 < 当前点高程（水往低处流）
+                    # 条件2：邻居 < 洪水位（水位以下）
+                    if neighbor_elev < current_elev or neighbor_elev < water_level:
+                        visited.add((ni, nj))
+                        queue.append((ni, nj))
+
+        # 标记所有可达点为淹没区域
+        for (i, j) in visited:
+            flooded[i, j] = True
+
+        return flooded
+
+    def _compute_catchment(self, dem: np.ndarray, flow_dir: np.ndarray,
+                          entry_points: List[Tuple[int, int]]) -> np.ndarray:
+        """
+        逆向追踪计算流域 - 找到所有汇流到入口点的像元
+        """
+        rows, cols = dem.shape
+        catchment = np.zeros((rows, cols), dtype=bool)
+
+        # 8个方向的偏移量（与流向相反）
+        reverse_directions = [
+            (1, 1),   # 0: 西北的反方向是东南
+            (1, 0),   # 1: 北的反方向是南
+            (1, -1),  # 2: 东北的反方向是西南
+            (0, 1),   # 3: 西的反方向是东
+            (0, -1),  # 4: 东的反方向是西
+            (-1, 1),  # 5: 西南的反方向是东北
+            (-1, 0),  # 6: 南的反方向是北
+            (-1, -1)  # 7: 东南的反方向是西北
+        ]
+
+        # 验证入口点有效性
+        valid_entry_points = []
+        for ep in entry_points:
+            if 0 <= ep[0] < rows and 0 <= ep[1] < cols and not np.isnan(dem[ep[0], ep[1]]):
+                valid_entry_points.append(ep)
+
+        if not valid_entry_points:
+            return catchment
+
+        # 使用BFS进行逆向追踪
+        from collections import deque
+        queue = deque()
+        visited = set()
+
+        # 初始化：将所有入口点加入队列
+        for start_i, start_j in valid_entry_points:
+            queue.append((start_i, start_j))
+            visited.add((start_i, start_j))
+            catchment[start_i, start_j] = True
+
+        # 逆向追踪：找到所有流向入口点的像元
+        while queue:
+            i, j = queue.popleft()
+
+            # 获取当前像元的流向
+            current_flow = flow_dir[i, j]
+
+            # 如果没有流向（-1），跳过
+            if current_flow < 0:
+                continue
+
+            # 逆向追踪：找到所有流向当前像元的上游像元
+            for d, (di, dj) in enumerate(reverse_directions):
+                ni, nj = i + di, j + dj
+
+                if 0 <= ni < rows and 0 <= nj < cols and (ni, nj) not in visited:
+                    # 检查这个邻居是否流向当前像元
+                    neighbor_flow = flow_dir[ni, nj]
+                    if neighbor_flow == d:  # 邻居流向当前像元
+                        visited.add((ni, nj))
+                        catchment[ni, nj] = True
+                        queue.append((ni, nj))
+
+        return catchment
 
     def _find_reachable_cells(self, dem: np.ndarray, flow_dir: np.ndarray,
                               entry_points: List[Tuple[int, int]], water_level: float) -> np.ndarray:
@@ -213,9 +340,15 @@ class FloodService:
 
     def confined_flood(self, water_level: float, entry_points: List[Dict]) -> FloodResult:
         """
-        有源淹没计算
+        有源淹没计算 - 顺向漫水模型
 
-        原理：从入口点（河道）出发，通过D8流向追踪确定可达区域
+        原理：
+        1. 从入口点（河道）开始，洪水向外漫延
+        2. 使用BFS按高程从低到高扩散
+        3. 入口点可以向任意方向扩散，普通点只往低处流
+        4. 只淹没低于洪水位的区域
+
+        这种方法模拟了洪水从河道泛滥到周边地区的真实过程
         """
         start_time = time.time()
 
@@ -239,20 +372,17 @@ class FloodService:
         if not entry_coords:
             raise ValueError("No valid entry points within DEM bounds")
 
-        # 计算流向
-        flow_dir = self._compute_d8_flow_direction(dem)
-
-        # 查找可达区域
-        reachable = self._find_reachable_cells(dem, flow_dir, entry_coords, water_level)
+        # 使用顺向漫水模型计算淹没区域
+        flooded_mask = self._compute_flood_spread(dem, entry_coords, water_level)
 
         # 统计结果
-        flooded_cells = int(np.sum(reachable))
+        flooded_cells = int(np.sum(flooded_mask))
         cell_area = 30 * 30
         flooded_area = flooded_cells * cell_area / 1_000_000
 
         computation_time = time.time() - start_time
 
-        result_geojson = self._mask_to_geojson(reachable)
+        result_geojson = self._mask_to_geojson(flooded_mask)
 
         return FloodResult(
             method="confined",
@@ -295,9 +425,6 @@ class FloodService:
         if not entry_coords:
             raise ValueError("No valid entry points within DEM bounds")
 
-        # 预处理：计算流向（只需计算一次）
-        flow_dir = self._compute_d8_flow_direction(dem)
-
         # 获取DEM形状
         rows, cols = dem.shape
 
@@ -311,13 +438,9 @@ class FloodService:
         for water_level in water_levels:
             level_start = time.time()
 
-            # 优化1：向量化高程判定
-            new_flooded = (dem <= water_level) & (~current_mask) & ~np.isnan(dem)
-
-            # 优化2：使用向量化方法查找可达区域
-            # 这里使用改进的BFS，批量处理而非逐像元
+            # 改进算法：基于流向的"水往低处流"模型，继承之前水位的结果
             reachable = self._find_reachable_cells_optimized(
-                dem, flow_dir, entry_coords, water_level, current_mask
+                dem, entry_coords, water_level, current_mask
             )
 
             # 更新当前淹没状态
@@ -345,31 +468,31 @@ class FloodService:
 
         return results
 
-    def _find_reachable_cells_optimized(self, dem: np.ndarray, flow_dir: np.ndarray,
+    def _find_reachable_cells_optimized(self, dem: np.ndarray,
                                         entry_points: List[Tuple[int, int]],
                                         water_level: float,
                                         previous_mask: np.ndarray) -> np.ndarray:
         """
-        优化的可达区域查找方法 - 分离传播与淹没判定
+        改进算法 - 组合条件漫延
 
         原理：
-        1. 入口点可向任何方向漫延
-        2. 普通点只向低于当前位置的邻居漫延（水往低处流）
-        3. 不以洪水位作为传播阻断（允许流过高水位区域）
-        4. 最后才用洪水位标记淹没区域
+        1. 入口点是水源，可以向任意方向供水
+        2. 邻居 < 当前点高程：可到达（水往低处流）
+        3. 邻居 < 洪水位：可到达（水位以下）
+        4. 增量计算：继承之前水位的结果
         """
-        import heapq
+        from collections import deque
 
         rows, cols = dem.shape
         reachable = previous_mask.copy()
 
-        # 定义8个方向的偏移量
+        # 8个方向
         directions = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 
         # 验证入口点有效性
         valid_entry_points = []
         for ep in entry_points:
-            if 0 <= ep[0] < rows and 0 <= ep[1] < cols:
+            if 0 <= ep[0] < rows and 0 <= ep[1] < cols and not np.isnan(dem[ep[0], ep[1]]):
                 valid_entry_points.append(ep)
 
         if not valid_entry_points:
@@ -382,20 +505,19 @@ class FloodService:
                 if previous_mask[i, j]:
                     visited.add((i, j))
 
-        # 第一步：找出所有可达区域（基于水往低处流，但不以洪水位阻断）
-        all_reachable = set()
-        heap = []
+        # 使用队列进行BFS扩散
+        queue = deque()
 
-        # 初始化入口点
+        # 初始化入口点（入口点作为种子）
         for start_i, start_j in valid_entry_points:
-            entry_elev = dem[start_i, start_j]
-            heapq.heappush(heap, (entry_elev, start_i, start_j, True))  # True表示入口点
-            all_reachable.add((start_i, start_j))
-            visited.add((start_i, start_j))
+            if (start_i, start_j) not in visited:
+                visited.add((start_i, start_j))
+                queue.append((start_i, start_j))
 
-        # BFS漫延
-        while heap:
-            elev, i, j, is_entry = heapq.heappop(heap)
+        # BFS扩散：按新逻辑判断
+        while queue:
+            i, j = queue.popleft()
+            current_elev = dem[i, j]
 
             # 检查8个邻居
             for d, (di, dj) in enumerate(directions):
@@ -404,17 +526,14 @@ class FloodService:
                 if 0 <= ni < rows and 0 <= nj < cols and (ni, nj) not in visited:
                     neighbor_elev = dem[ni, nj]
 
-                    # 如果是入口点：允许向任何方向漫延
-                    # 如果是普通点：只允许向低于当前位置的邻居漫延
-                    can_flow = is_entry or (neighbor_elev < dem[i, j])
-
-                    if can_flow:
+                    # 条件1：邻居 < 当前点高程（水往低处流）
+                    # 条件2：邻居 < 洪水位（水位以下）
+                    if neighbor_elev < current_elev or neighbor_elev < water_level:
                         visited.add((ni, nj))
-                        all_reachable.add((ni, nj))
-                        heapq.heappush(heap, (neighbor_elev, ni, nj, False))
+                        queue.append((ni, nj))
 
-        # 第二步：标记低于洪水位的为淹没
-        for (i, j) in all_reachable:
+        # 标记淹没区域（水位以下的可达点）
+        for (i, j) in visited:
             if dem[i, j] <= water_level:
                 reachable[i, j] = True
 

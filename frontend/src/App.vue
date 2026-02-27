@@ -34,7 +34,7 @@ import Legend from './components/Legend.vue'
 import { useCesium } from './composables/useCesium'
 import StorageService from './services/storageService'
 
-const { viewer, initViewer, addFloodPolygon, clearFloodData, flyToRegion, setBaseLayer, enableClickToAddEntryPoint, disableClickToAddEntryPoint } = useCesium()
+const { viewer, initViewer, addFloodPolygon, clearFloodData, flyToRegion, setBaseLayer, enableClickToAddEntryPoint, disableClickToAddEntryPoint, loadStudyAreaBoundary } = useCesium()
 
 // 数据
 const minElevation = ref(0)
@@ -109,6 +109,9 @@ const baseLayer = ref('osm')
 // 初始化
 onMounted(() => {
   initViewer('cesiumContainer')
+
+  // 加载研究区边界
+  loadStudyAreaBoundary()
 
   // 加载入口点
   loadEntryPoints()

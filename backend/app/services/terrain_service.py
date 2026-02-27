@@ -2,6 +2,7 @@ import rasterio
 import numpy as np
 from pathlib import Path
 from typing import Dict, Any, Tuple
+from app.utils.fill_sinks import fill_sinks
 
 class TerrainService:
     def __init__(self, data_dir: str):
@@ -18,7 +19,15 @@ class TerrainService:
             # 读取DEM数据
             dem_array = src.read(1)
 
-            # 获取元数据
+            # 处理nodata值
+            original_nodata = src.nodata
+            # 如果nodata是NaN或不存在，使用一个默认值
+            if original_nodata is None or (isinstance(original_nodata, float) and np.isnan(original_nodata)):
+                # 将NaN转为-9999存储
+                dem_array = np.where(np.isnan(dem_array), -9999, dem_array)
+                original_nodata = -9999
+
+            # 获取元数据（确保nodata是可序列化的数值）
             self.dem_metadata = {
                 "width": src.width,
                 "height": src.height,
@@ -30,17 +39,15 @@ class TerrainService:
                     "top": src.bounds.top,
                     "bottom": src.bounds.bottom
                 },
-                "nodata": src.nodata,
+                "nodata": original_nodata,
                 "res": src.res
             }
 
             self.dem_transform = src.transform
-            self.current_dem = dem_array
 
-            # 处理nodata值
-            if src.nodata is not None:
-                dem_array = np.where(dem_array == src.nodata, np.nan, dem_array)
-                self.current_dem = dem_array
+            # 转换为NaN用于计算
+            dem_array = np.where(dem_array == original_nodata, np.nan, dem_array)
+            self.current_dem = dem_array
 
             return {
                 "status": "success",
